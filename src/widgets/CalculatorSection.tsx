@@ -1,28 +1,80 @@
 import React, { useState, useMemo } from 'react';
 import { useI18n } from '../app/i18n/I18nContext';
+import type { TranslationDictionary } from '../app/i18n/translations';
 import { reveal } from '../app/motion/useScrollReveal';
 import { SectionHeader } from '../shared/ui/SectionHeader';
 import { Badge } from '../shared/ui/Badge';
 import { Button } from '../shared/ui/Button';
+import { useSiteData } from '../shared/api/SiteDataContext';
 import { Calculator, Calendar, ChevronRight, CheckCircle2, Table2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
+const DEFAULT_PRESETS = [1500000, 3000000, 6000000, 12000000, 20000000];
+
+function getPlanLabels(
+  months: number,
+  code: string,
+  markupPercent: number,
+  calcText: TranslationDictionary['calculator'],
+) {
+  if (months === 3) {
+    return {
+      shortLabel: calcText.month3,
+      title: calcText.plan3Months,
+      badge: calcText.month3Badge,
+    };
+  }
+  if (months === 6) {
+    return {
+      shortLabel: calcText.month6,
+      title: calcText.plan6Months,
+      badge: calcText.month6Badge,
+    };
+  }
+  if (months === 12) {
+    return {
+      shortLabel: calcText.month12,
+      title: calcText.plan12Months,
+      badge: calcText.month12Badge,
+    };
+  }
+  return {
+    shortLabel: `${months}${calcText.monthPrefix}`,
+    title: `${months}${calcText.monthPrefix} (${code})`,
+    badge: markupPercent === 0 ? calcText.month3Badge : `+${markupPercent}%`,
+  };
+}
+
 export const CalculatorSection: React.FC = () => {
   const { t, formatMoney } = useI18n();
-  const [amount, setAmount] = useState<number>(3000000);
-  const [term, setTerm] = useState<number>(3);
+  const { installmentPlans, siteContent } = useSiteData();
+
+  const calcConfig = siteContent.settings.calculator;
+  const minAmount = calcConfig?.min ?? 300000;
+  const maxAmount = calcConfig?.max ?? 25000000;
+  const stepAmount = calcConfig?.step ?? 100000;
+  const presets = calcConfig?.presets && calcConfig.presets.length > 0
+    ? calcConfig.presets
+    : DEFAULT_PRESETS;
+
+  const [rawAmount, setAmount] = useState<number>(3000000);
+  const [rawTerm, setTerm] = useState<number>(installmentPlans[0]?.months ?? 3);
   const [isCalculatedSuccess, setIsCalculatedSuccess] = useState<boolean>(false);
 
-  const presets = [1500000, 3000000, 6000000, 12000000, 20000000];
+  const amount = Math.min(maxAmount, Math.max(minAmount, rawAmount));
+  const activePlan =
+    installmentPlans.find((p) => p.months === rawTerm) ?? installmentPlans[0];
+  const term = activePlan?.months ?? rawTerm;
 
   const calculation = useMemo(() => {
-    const interestRate = term === 3 ? 0 : term === 6 ? 0.03 : 0.06;
+    const months = activePlan?.months ?? term;
+    const interestRate = (activePlan?.markup_percent ?? 0) / 100;
     const overpayment = Math.round(amount * interestRate);
     const totalAmount = amount + overpayment;
-    const monthlyPayment = Math.round(totalAmount / term);
+    const monthlyPayment = Math.round(totalAmount / months);
 
     const today = new Date();
-    const schedule = Array.from({ length: term }, (_, i) => {
+    const schedule = Array.from({ length: months }, (_, i) => {
       const payDate = new Date(today);
       payDate.setDate(payDate.getDate() + (i + 1) * 30);
       return {
@@ -39,42 +91,29 @@ export const CalculatorSection: React.FC = () => {
       overpayment,
       schedule,
     };
-  }, [amount, term]);
+  }, [amount, term, activePlan]);
 
   const plansComparison = useMemo(() => {
-    return [
-      {
-        months: 3,
-        title: t.calculator.plan3Months,
+    return installmentPlans.map((plan) => {
+      const rate = plan.markup_percent / 100;
+      const overpay = Math.round(amount * rate);
+      const total = amount + overpay;
+      const monthly = Math.round(total / plan.months);
+      const labels = getPlanLabels(plan.months, plan.code, plan.markup_percent, t.calculator);
+      return {
+        code: plan.code,
+        months: plan.months,
+        shortLabel: labels.shortLabel,
+        title: labels.title,
         today: 0,
-        monthly: Math.round(amount / 3),
-        total: amount,
-        overpay: 0,
-        badge: t.calculator.month3Badge,
-        isZero: true,
-      },
-      {
-        months: 6,
-        title: t.calculator.plan6Months,
-        today: 0,
-        monthly: Math.round((amount * 1.03) / 6),
-        total: Math.round(amount * 1.03),
-        overpay: Math.round(amount * 0.03),
-        badge: t.calculator.month6Badge,
-        isZero: false,
-      },
-      {
-        months: 12,
-        title: t.calculator.plan12Months,
-        today: 0,
-        monthly: Math.round((amount * 1.06) / 12),
-        total: Math.round(amount * 1.06),
-        overpay: Math.round(amount * 0.06),
-        badge: t.calculator.month12Badge,
-        isZero: false,
-      },
-    ];
-  }, [amount, t]);
+        monthly,
+        total,
+        overpay,
+        badge: labels.badge,
+        isZero: plan.markup_percent === 0,
+      };
+    });
+  }, [amount, installmentPlans, t.calculator]);
 
   const handleApply = () => {
     confetti({
@@ -89,13 +128,17 @@ export const CalculatorSection: React.FC = () => {
     }, 1200);
   };
 
+  const activeBadge = activePlan
+    ? getPlanLabels(activePlan.months, activePlan.code, activePlan.markup_percent, t.calculator).badge
+    : t.calculator.month3Badge;
+
   return (
     <section id="calculator" className="py-20 md:py-28 relative">
       {/* Background glow */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(700px,100%)] h-[500px] bg-brand/5 dark:bg-brand/10 blur-[140px] rounded-full pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
+
         <SectionHeader
           eyebrow={t.calculator.eyebrow}
           icon={<Calculator />}
@@ -106,10 +149,10 @@ export const CalculatorSection: React.FC = () => {
         {/* Calculator Main Widget Box */}
         <div {...reveal('zoom-in')} className="bg-surface rounded-[2.5rem] border border-line shadow-lift p-6 sm:p-10 lg:p-12 max-w-5xl mx-auto mb-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            
+
             {/* Left Controls: Amount Slider & Term Selector */}
             <div className="lg:col-span-7 space-y-8">
-              
+
               {/* Amount Slider Block */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -124,9 +167,9 @@ export const CalculatorSection: React.FC = () => {
                 {/* Range Slider */}
                 <input
                   type="range"
-                  min="300000"
-                  max="25000000"
-                  step="100000"
+                  min={minAmount}
+                  max={maxAmount}
+                  step={stepAmount}
                   value={amount}
                   onChange={(e) => setAmount(Number(e.target.value))}
                   className="w-full h-3 bg-gray-100 dark:bg-gray-800 rounded-lg appearance-none cursor-pointer accent-brand"
@@ -134,8 +177,8 @@ export const CalculatorSection: React.FC = () => {
 
                 {/* Min / Max Labels */}
                 <div className="flex justify-between text-xs font-semibold text-gray-400">
-                  <span>300 000 UZS</span>
-                  <span>25 000 000 UZS</span>
+                  <span>{formatMoney(minAmount)}</span>
+                  <span>{formatMoney(maxAmount)}</span>
                 </div>
 
                 {/* Quick Presets */}
@@ -163,31 +206,31 @@ export const CalculatorSection: React.FC = () => {
                     {t.calculator.termLabel}
                   </label>
                   <Badge variant="brand" size="sm">
-                    {term === 3 ? t.calculator.month3Badge : term === 6 ? t.calculator.month6Badge : t.calculator.month12Badge}
+                    {activeBadge}
                   </Badge>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { months: 3, label: t.calculator.month3, tag: '0-0-3 (0%)' },
-                    { months: 6, label: t.calculator.month6, tag: '0-0-6' },
-                    { months: 12, label: t.calculator.month12, tag: '0-0-12' },
-                  ].map((item) => (
-                    <button
-                      key={item.months}
-                      onClick={() => setTerm(item.months)}
-                      className={`p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
-                        term === item.months
-                          ? 'border-brand bg-brand/10 dark:bg-brand/15 text-ink shadow-md'
-                          : 'border-line bg-gray-50 dark:bg-gray-800/40 text-ink-2 hover:border-gray-300'
-                      }`}
-                    >
-                      <div className="text-base font-extrabold">{item.label}</div>
-                      <div className="text-[11px] font-semibold text-brand-ink mt-0.5">
-                        {item.tag}
-                      </div>
-                    </button>
-                  ))}
+                  {installmentPlans.map((plan) => {
+                    const labels = getPlanLabels(plan.months, plan.code, plan.markup_percent, t.calculator);
+                    const tag = plan.markup_percent === 0 ? `${plan.code} (0%)` : plan.code;
+                    return (
+                      <button
+                        key={plan.code}
+                        onClick={() => setTerm(plan.months)}
+                        className={`p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
+                          term === plan.months
+                            ? 'border-brand bg-brand/10 dark:bg-brand/15 text-ink shadow-md'
+                            : 'border-line bg-gray-50 dark:bg-gray-800/40 text-ink-2 hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="text-base font-extrabold">{labels.shortLabel}</div>
+                        <div className="text-[11px] font-semibold text-brand-ink mt-0.5">
+                          {tag}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -218,7 +261,7 @@ export const CalculatorSection: React.FC = () => {
 
             {/* Right Summary Card */}
             <div className="lg:col-span-5 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-[#181F26] dark:to-[#13181E] p-6 sm:p-8 rounded-3xl border border-line space-y-6">
-              
+
               <div className="space-y-4">
                 {/* Due Today */}
                 <div className="flex items-center justify-between pb-3 border-b border-line">
@@ -302,55 +345,64 @@ export const CalculatorSection: React.FC = () => {
             {plansComparison.map((plan, i) => {
               const isSelected = term === plan.months;
               return (
-                <div
-                  key={plan.months}
-                  {...reveal('fade-up', i * 80)}
-                  onClick={() => setTerm(plan.months)}
-                  className={`p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                    isSelected
-                      ? 'border-brand bg-brand/5 dark:bg-brand/10 shadow-md ring-2 ring-brand/20'
-                      : 'border-line bg-gray-50/50 dark:bg-[#181F26]/40 hover:border-gray-300'
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-base font-extrabold text-ink">
-                        {plan.title}
-                      </span>
-                      {plan.isZero && (
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                          {t.calculator.recommended}
+                <div key={plan.code} {...reveal('fade-up', i * 80)} className="h-full">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    onClick={() => setTerm(plan.months)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setTerm(plan.months);
+                      }
+                    }}
+                    className={`h-full p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
+                      isSelected
+                        ? 'border-brand bg-brand/5 dark:bg-brand/10 shadow-md ring-2 ring-brand/20'
+                        : 'border-line bg-gray-50/50 dark:bg-[#181F26]/40 hover:border-gray-300'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-base font-extrabold text-ink">
+                          {plan.title}
                         </span>
+                        {plan.isZero && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                            {t.calculator.recommended}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-line text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-ink-3">{t.calculator.colToday}:</span>
+                          <span className="font-bold text-emerald-600 dark:text-emerald-400">{t.calculator.zeroSum}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-ink-3">{t.calculator.colMonthly}:</span>
+                          <span className="font-extrabold text-brand-ink">{formatMoney(plan.monthly)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-ink-3">{t.calculator.colTotal}:</span>
+                          <span className="font-semibold text-gray-800 dark:text-gray-200">{formatMoney(plan.total)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-ink-3">{t.calculator.colOverpay}:</span>
+                          <span className={`font-bold ${plan.isZero ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-800 dark:text-gray-200'}`}>
+                            {plan.overpay === 0 ? t.calculator.zeroOverpay : formatMoney(plan.overpay)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-4 mt-3 border-t border-line flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-gray-400">{plan.badge}</span>
+                      {isSelected && (
+                        <CheckCircle2 className="w-4 h-4 text-brand-ink" />
                       )}
                     </div>
-
-                    <div className="space-y-2 pt-2 border-t border-line text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-ink-3">{t.calculator.colToday}:</span>
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400">{t.calculator.zeroSum}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-ink-3">{t.calculator.colMonthly}:</span>
-                        <span className="font-extrabold text-brand-ink">{formatMoney(plan.monthly)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-ink-3">{t.calculator.colTotal}:</span>
-                        <span className="font-semibold text-gray-800 dark:text-gray-200">{formatMoney(plan.total)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-ink-3">{t.calculator.colOverpay}:</span>
-                        <span className={`font-bold ${plan.isZero ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-800 dark:text-gray-200'}`}>
-                          {plan.overpay === 0 ? t.calculator.zeroOverpay : formatMoney(plan.overpay)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 mt-3 border-t border-line flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-gray-400">{plan.badge}</span>
-                    {isSelected && (
-                      <CheckCircle2 className="w-4 h-4 text-brand-ink" />
-                    )}
                   </div>
                 </div>
               );

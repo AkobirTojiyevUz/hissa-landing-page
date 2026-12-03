@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ThemeProvider } from './app/theme/ThemeContext';
-import { I18nProvider } from './app/i18n/I18nContext';
+import { I18nProvider, useI18n } from './app/i18n/I18nContext';
+import { SiteDataProvider, useSiteData } from './shared/api/SiteDataContext';
 import { Navbar } from './widgets/Navbar';
 import { HomePage } from './pages/HomePage';
 import { BusinessPage } from './pages/BusinessPage';
@@ -15,7 +16,9 @@ type AppRoute = 'home' | 'stores' | 'business' | 'faq';
 const LandingPageContent: React.FC = () => {
   const [currentRoute, setCurrentRoute] = useState<AppRoute>('home');
   const [isMerchantModalOpen, setIsMerchantModalOpen] = useState(false);
-  useScrollReveal(currentRoute);
+  const { language } = useI18n();
+  const { isLoading } = useSiteData();
+  useScrollReveal(`${currentRoute}:${language}:${isLoading ? 'loading' : 'ready'}`);
 
   useEffect(() => {
     const handleHashRouting = () => {
@@ -75,7 +78,9 @@ export function App() {
   return (
     <ThemeProvider>
       <I18nProvider>
-        <LandingPageContent />
+        <SiteDataProvider>
+          <LandingPageContent />
+        </SiteDataProvider>
       </I18nProvider>
     </ThemeProvider>
   );

@@ -4,10 +4,13 @@ import { Icon3D } from '../shared/ui/Icon3D';
 import { reveal } from '../app/motion/useScrollReveal';
 import { SectionHeader } from '../shared/ui/SectionHeader';
 import { Button } from '../shared/ui/Button';
+import { useSiteData } from '../shared/api/SiteDataContext';
 import { ArrowRight, Smartphone, RefreshCw } from 'lucide-react';
 
 export const ManagePaymentsSection: React.FC = () => {
   const { t } = useI18n();
+  const { siteContent } = useSiteData();
+  const supportPhoneHref = `tel:${(siteContent.settings.support_phone || t.footer.supportPhone).replace(/[^\d+]/g, '')}`;
 
   const scrollToApp = () => {
     document.getElementById('app')?.scrollIntoView({ behavior: 'smooth' });
@@ -36,7 +39,7 @@ export const ManagePaymentsSection: React.FC = () => {
       btn: t.managePayments.card3Btn,
       icon: <Icon3D name="headphone" delay={800} size={44} />,
       action: () => {
-        window.open('tel:+998712000000', '_self');
+        window.open(supportPhoneHref, '_self');
       },
       color: 'border-l-4 border-l-blue-500',
     },

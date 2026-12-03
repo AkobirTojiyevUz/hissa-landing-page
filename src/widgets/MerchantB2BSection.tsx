@@ -5,7 +5,7 @@ import { reveal } from '../app/motion/useScrollReveal';
 import { SectionHeader } from '../shared/ui/SectionHeader';
 import partnersPhoto from '../assets/photos/uzcard-partners-meeting.webp';
 import { StoreBrandLogo } from '../shared/ui/StoreBrandLogo';
-import { PARTNERS } from '../shared/config/partners';
+import { useSiteData } from '../shared/api/SiteDataContext';
 import { Badge } from '../shared/ui/Badge';
 import { Button } from '../shared/ui/Button';
 import { Briefcase, ArrowRight, CheckCircle2, Building, Phone, Hash, Calculator, Scale, Clock, FileCheck2, Percent, Banknote, ShieldAlert } from 'lucide-react';
@@ -17,6 +17,8 @@ interface MerchantB2BSectionProps {
 
 export const MerchantB2BSection: React.FC<MerchantB2BSectionProps> = ({ onOpenMerchantModal }) => {
   const { t } = useI18n();
+  const { siteContent, partners } = useSiteData();
+  const apiStats = siteContent.stats;
 
   // B2B Turnover Slider State
   const [turnover, setTurnover] = useState<number>(250000000); // 250M UZS default
@@ -57,10 +59,26 @@ export const MerchantB2BSection: React.FC<MerchantB2BSectionProps> = ({ onOpenMe
   };
 
   const stats = [
-    { value: t.merchant.stat1Value, label: t.merchant.stat1Label, color: 'text-brand-ink' },
-    { value: t.merchant.stat2Value, label: t.merchant.stat2Label, color: 'text-emerald-500' },
-    { value: t.merchant.stat3Value, label: t.merchant.stat3Label, color: 'text-blue-500' },
-    { value: t.merchant.stat4Value, label: t.merchant.stat4Label, color: 'text-amber-500' },
+    {
+      value: apiStats.merchant_stat1?.value ?? t.merchant.stat1Value,
+      label: apiStats.merchant_stat1?.label ?? t.merchant.stat1Label,
+      color: 'text-brand-ink',
+    },
+    {
+      value: apiStats.merchant_stat2?.value ?? t.merchant.stat2Value,
+      label: apiStats.merchant_stat2?.label ?? t.merchant.stat2Label,
+      color: 'text-emerald-500',
+    },
+    {
+      value: apiStats.merchant_stat3?.value ?? t.merchant.stat3Value,
+      label: apiStats.merchant_stat3?.label ?? t.merchant.stat3Label,
+      color: 'text-blue-500',
+    },
+    {
+      value: apiStats.merchant_stat4?.value ?? t.merchant.stat4Value,
+      label: apiStats.merchant_stat4?.label ?? t.merchant.stat4Label,
+      color: 'text-amber-500',
+    },
   ];
 
   const solutions = [
@@ -166,8 +184,15 @@ export const MerchantB2BSection: React.FC<MerchantB2BSectionProps> = ({ onOpenMe
           <figcaption className="absolute bottom-6 left-6 right-6 max-w-md space-y-4 sm:bottom-10 sm:left-10">
             <p className="text-2xl font-extrabold leading-tight tracking-[-0.03em] text-white sm:text-3xl">{t.merchant.subtitle}</p>
             <span className="flex -space-x-2">
-              {PARTNERS.slice(0, 6).map((p) => (
-                <StoreBrandLogo key={p.id} storeId={p.id} name={p.name} className="h-10 w-10 rounded-full ring-2 ring-white" />
+              {partners.slice(0, 6).map((p) => (
+                <StoreBrandLogo
+                  key={p.slug}
+                  storeId={p.slug}
+                  name={p.name}
+                  logoUrl={p.logo_url}
+                  logoFit={p.logo_fit}
+                  className="h-10 w-10 rounded-full ring-2 ring-white"
+                />
               ))}
             </span>
           </figcaption>

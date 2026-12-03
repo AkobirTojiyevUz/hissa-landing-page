@@ -5,19 +5,12 @@ import { SectionHeader } from '../shared/ui/SectionHeader';
 import { Badge } from '../shared/ui/Badge';
 import { Button } from '../shared/ui/Button';
 import { StoreBrandLogo } from '../shared/ui/StoreBrandLogo';
-import { PARTNERS } from '../shared/config/partners';
-import type { PartnerCategory, PartnerId } from '../shared/config/partners';
+import { useSiteData } from '../shared/api/SiteDataContext';
+import type { PartnerCategory } from '../shared/config/partners';
 import electronicsPhoto from '../assets/photos/category-electronics.jpg';
 import fashionPhoto from '../assets/photos/category-fashion.jpg';
 import homePhoto from '../assets/photos/category-home.jpg';
 import supermarketPhoto from '../assets/photos/category-supermarket.jpg';
-
-const CATEGORY_PHOTOS: Record<PartnerCategory, string> = {
-  electronics: electronicsPhoto,
-  fashion: fashionPhoto,
-  home: homePhoto,
-  supermarket: supermarketPhoto,
-};
 import {
   Store,
   Search,
@@ -27,58 +20,81 @@ import {
   MapPin,
 } from 'lucide-react';
 
+const CATEGORY_PHOTOS: Record<PartnerCategory, string> = {
+  electronics: electronicsPhoto,
+  fashion: fashionPhoto,
+  home: homePhoto,
+  supermarket: supermarketPhoto,
+};
+
 interface StoreItem {
-  id: PartnerId;
+  id: string;
   name: string;
-  category: PartnerCategory;
+  category: string;
   categoryLabel: string;
   terms: string;
   maxMonths: number;
   popularProduct: string;
+  logoUrl: string;
+  logoFit: string;
 }
 
 export const CategoriesShowcase: React.FC = () => {
   const { t } = useI18n();
+  const { categories: apiCategories, partners: apiPartners, focusPartnerOnMap } = useSiteData();
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const scrollToMap = (_storeId?: string) => {
-    const mapElement = document.getElementById('map');
-    if (mapElement) {
-      mapElement.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
+  const categoryNameBySlug = useMemo(() => {
+    const map = new Map<string, string>();
+    apiCategories.forEach((cat) => map.set(cat.slug, cat.name));
+    return map;
+  }, [apiCategories]);
 
   const stores: StoreItem[] = useMemo(
     () =>
-      PARTNERS.map((partner) => ({
-        id: partner.id,
+      apiPartners.map((partner) => ({
+        id: partner.slug,
         name: partner.name,
         category: partner.category,
-        categoryLabel: t.stores.categoryLabels[partner.category],
-        terms: partner.terms,
-        maxMonths: partner.maxMonths,
-        popularProduct: t.stores.popularProducts[partner.id],
+        categoryLabel:
+          categoryNameBySlug.get(partner.category) ??
+          t.stores.categoryLabels[partner.category as PartnerCategory] ??
+          partner.category,
+        terms: partner.plans.join(' / '),
+        maxMonths: partner.max_months,
+        popularProduct: partner.popular_products,
+        logoUrl: partner.logo_url,
+        logoFit: partner.logo_fit,
       })),
-    [t],
+    [apiPartners, categoryNameBySlug, t],
   );
 
-  const categories: { id: 'all' | PartnerCategory; label: string }[] = [
-    { id: 'all', label: t.stores.all },
-    { id: 'electronics', label: t.stores.electronics },
-    { id: 'fashion', label: t.stores.fashion },
-    { id: 'home', label: t.stores.home },
-    { id: 'supermarket', label: t.stores.categoryLabels.supermarket },
-  ];
+  const categories = useMemo(
+    () => [
+      { id: 'all', label: t.stores.all },
+      ...apiCategories.map((cat) => ({ id: cat.slug, label: cat.name })),
+    ],
+    [apiCategories, t.stores.all],
+  );
+
+  const photoCategories = useMemo(
+    () =>
+      apiCategories.filter(
+        (cat): cat is typeof cat & { slug: PartnerCategory } => cat.slug in CATEGORY_PHOTOS,
+      ),
+    [apiCategories],
+  );
 
   const filteredStores = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return stores.filter((store) => {
       const matchesCategory =
         activeCategory === 'all' || store.category === activeCategory;
       const matchesSearch =
-        store.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        store.popularProduct.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        store.categoryLabel.toLowerCase().includes(searchQuery.toLowerCase());
+        store.name.toLowerCase().includes(q) ||
+        store.popularProduct.toLowerCase().includes(q) ||
+        store.categoryLabel.toLowerCase().includes(q);
       return matchesCategory && matchesSearch;
     });
   }, [stores, activeCategory, searchQuery]);
@@ -86,7 +102,7 @@ export const CategoriesShowcase: React.FC = () => {
   return (
     <section id="stores" className="py-20 md:py-28 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
+
         <SectionHeader
           eyebrow={t.stores.eyebrow}
           icon={<Store />}
@@ -96,41 +112,47 @@ export const CategoriesShowcase: React.FC = () => {
 
         {/* Category photo tiles (free-licensed Unsplash photos), act as filters */}
         <div className="mb-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {categories
-            .filter((cat): cat is { id: PartnerCategory; label: string } => cat.id !== 'all')
-            .map((cat, i) => {
-              const active = activeCategory === cat.id;
-              const brands = stores.filter((s) => s.category === cat.id);
-              return (
+          {photoCategories.map((cat, i) => {
+            const active = activeCategory === cat.slug;
+            const brands = stores.filter((s) => s.category === cat.slug);
+            return (
+              <div key={cat.slug} {...reveal('zoom-in', i * 90)}>
                 <button
-                  key={cat.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setActiveCategory(active ? 'all' : cat.id)}
-                  {...reveal('zoom-in', i * 90)}
-                  className={`group relative h-40 overflow-hidden rounded-3xl text-left shadow-card transition-shadow hover:shadow-lift sm:h-48 ${
+                  onClick={() => setActiveCategory(active ? 'all' : cat.slug)}
+                  className={`group relative h-40 w-full overflow-hidden rounded-3xl text-left shadow-card transition-shadow hover:shadow-lift sm:h-48 ${
                     active ? 'ring-4 ring-brand ring-offset-2 ring-offset-canvas' : ''
                   }`}
                 >
                   <img
-                    src={CATEGORY_PHOTOS[cat.id]}
+                    src={CATEGORY_PHOTOS[cat.slug]}
                     alt=""
                     loading="lazy"
                     className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
                   />
                   <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
                   <span className="absolute inset-x-4 bottom-4 flex items-end justify-between gap-2">
-                    <span className="text-base font-extrabold leading-tight text-white sm:text-lg">{cat.label}</span>
+                    <span className="text-base font-extrabold leading-tight text-white sm:text-lg">{cat.name}</span>
                     <span className="flex -space-x-2">
                       {brands.slice(0, 3).map((b) => (
-                        <StoreBrandLogo key={b.id} storeId={b.id} name={b.name} className="h-8 w-8 rounded-full ring-2 ring-white" />
+                        <StoreBrandLogo
+                          key={b.id}
+                          storeId={b.id}
+                          name={b.name}
+                          logoUrl={b.logoUrl}
+                          logoFit={b.logoFit}
+                          className="h-8 w-8 rounded-full ring-2 ring-white"
+                        />
                       ))}
                     </span>
                   </span>
                 </button>
-              );
-            })}
+              </div>
+            );
+          })}
         </div>
+
         {/* Filter and Search Bar */}
         <div {...reveal('fade-up')} className="flex flex-col md:flex-row items-center justify-between gap-4 mb-10 pb-6 border-b border-line">
           {/* Category Tabs */}
@@ -165,10 +187,9 @@ export const CategoriesShowcase: React.FC = () => {
 
         {/* Store Cards Grid with Official Brand Logos */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredStores.map((store, i) => (
+          {filteredStores.map((store) => (
             <div
               key={store.id}
-              {...reveal('fade-up', (i % 3) * 80)}
               className="group bg-surface rounded-3xl p-6 shadow-card hover:shadow-lift hover:-translate-y-1 transition-[translate,box-shadow] duration-200 flex flex-col justify-between"
             >
               <div>
@@ -178,6 +199,8 @@ export const CategoriesShowcase: React.FC = () => {
                     <StoreBrandLogo
                       storeId={store.id}
                       name={store.name}
+                      logoUrl={store.logoUrl}
+                      logoFit={store.logoFit}
                       className="group-hover:scale-105 transition-transform"
                     />
                     <div>
@@ -221,7 +244,7 @@ export const CategoriesShowcase: React.FC = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => scrollToMap(store.id)}
+                  onClick={() => focusPartnerOnMap(store.id)}
                   leftIcon={<MapPin className="w-3.5 h-3.5 text-brand-ink" />}
                   className="w-1/2 justify-center text-xs border-line hover:border-brand"
                 >
@@ -230,6 +253,7 @@ export const CategoriesShowcase: React.FC = () => {
                 <Button
                   variant="glass"
                   size="sm"
+                  onClick={() => focusPartnerOnMap(store.id)}
                   rightIcon={<ExternalLink className="w-3.5 h-3.5" />}
                   className="w-1/2 justify-center text-xs"
                 >

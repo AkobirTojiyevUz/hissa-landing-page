@@ -1,6 +1,7 @@
 import React from 'react';
 import { useI18n } from '../../app/i18n/I18nContext';
 import { APP_LINKS } from '../config/appLinks';
+import { useSiteData } from '../api/SiteDataContext';
 import appStoreBadge from '../../assets/stores/app-store-en.svg';
 import googlePlayEn from '../../assets/stores/google-play-en.png';
 import googlePlayRu from '../../assets/stores/google-play-ru.png';
@@ -16,21 +17,25 @@ import googlePlayUz from '../../assets/stores/google-play-uz.png';
  */
 export const StoreBadges: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { language } = useI18n();
+  const { siteContent } = useSiteData();
   const googleBadge = language === 'ru' ? googlePlayRu : language === 'en' ? googlePlayEn : googlePlayUz;
+
+  const appStoreUrl = siteContent.settings.app_store_url || APP_LINKS.appStore;
+  const googlePlayUrl = siteContent.settings.google_play_url || APP_LINKS.googlePlay;
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       <a
-        href={APP_LINKS.appStore || '#app'}
-        target={APP_LINKS.appStore ? '_blank' : undefined}
+        href={appStoreUrl || '#app'}
+        target={appStoreUrl ? '_blank' : undefined}
         rel="noopener noreferrer"
         className="inline-block rounded-lg transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <img src={appStoreBadge} alt="Download on the App Store" width={135} height={45} className="h-[45px] w-auto" />
       </a>
       <a
-        href={APP_LINKS.googlePlay || '#app'}
-        target={APP_LINKS.googlePlay ? '_blank' : undefined}
+        href={googlePlayUrl || '#app'}
+        target={googlePlayUrl ? '_blank' : undefined}
         rel="noopener noreferrer"
         className="inline-block rounded-lg transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >

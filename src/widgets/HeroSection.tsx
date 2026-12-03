@@ -6,6 +6,7 @@ import { HissaMark } from '../shared/ui/HissaMark';
 import { HissaCard3D } from '../shared/ui/HissaCard3D';
 import { Button } from '../shared/ui/Button';
 import { StoreBrandLogo } from '../shared/ui/StoreBrandLogo';
+import { useSiteData } from '../shared/api/SiteDataContext';
 import qrPhone from '../assets/illustrations/qr-phone.png';
 import heroBackdrop from '../assets/photos/uzcard-pay-in-store.webp';
 
@@ -25,12 +26,34 @@ const scrollTo = (...ids: string[]) => {
 
 export const HeroSection: React.FC<HeroSectionProps> = () => {
   const { t } = useI18n();
+  const { siteContent } = useSiteData();
+  const s = siteContent.stats;
 
   const stats = [
-    { value: t.hero.stat1Value, label: t.hero.stat1Label, accent: false },
-    { value: t.hero.stat2Value, label: t.hero.stat2Label, accent: true },
-    { value: t.hero.stat3Value, label: t.hero.stat3Label, accent: false },
-    { value: t.hero.stat4Value, label: t.hero.stat4Label, accent: false },
+    {
+      id: 'hero_stat1',
+      value: s.hero_stat1?.value ?? t.hero.stat1Value,
+      label: s.hero_stat1?.label ?? t.hero.stat1Label,
+      accent: false,
+    },
+    {
+      id: 'hero_stat2',
+      value: s.hero_stat2?.value ?? t.hero.stat2Value,
+      label: s.hero_stat2?.label ?? t.hero.stat2Label,
+      accent: true,
+    },
+    {
+      id: 'hero_stat3',
+      value: s.hero_stat3?.value ?? t.hero.stat3Value,
+      label: s.hero_stat3?.label ?? t.hero.stat3Label,
+      accent: false,
+    },
+    {
+      id: 'hero_stat4',
+      value: s.hero_stat4?.value ?? t.hero.stat4Value,
+      label: s.hero_stat4?.label ?? t.hero.stat4Label,
+      accent: false,
+    },
   ];
 
   return (
@@ -112,7 +135,7 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
           <dl className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-4">
             {stats.map((stat, i) => (
               <div
-                key={stat.label}
+                key={stat.id}
                 {...reveal('fade-up', 360 + i * 60)}
                 className="glass-panel glass-panel--strong min-w-0 rounded-3xl p-3.5 text-left"
               >

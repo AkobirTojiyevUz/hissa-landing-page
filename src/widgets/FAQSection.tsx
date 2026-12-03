@@ -1,19 +1,39 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { HelpCircle, ChevronDown } from 'lucide-react';
 import { useI18n } from '../app/i18n/I18nContext';
 import { reveal } from '../app/motion/useScrollReveal';
 import { SectionHeader } from '../shared/ui/SectionHeader';
-
-type Audience = 'shoppers' | 'merchants';
+import { fetchFaqs, type FaqAudience, type FaqOut } from '../shared/api/hissaApi';
 
 export const FAQSection: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const baseId = useId();
-  const [audience, setAudience] = useState<Audience>('shoppers');
+  const [audience, setAudience] = useState<FaqAudience>('shoppers');
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [apiFaqsByKey, setApiFaqsByKey] = useState<Record<string, FaqOut[]>>({});
 
-  const faqs = audience === 'shoppers' ? t.faq.shoppers : t.faq.merchants;
-  const tabs: { id: Audience; label: string }[] = [
+  const cacheKey = `${language}:${audience}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchFaqs(audience, language, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted && items.length > 0) {
+          setApiFaqsByKey((prev) => ({ ...prev, [cacheKey]: items }));
+        }
+      })
+      .catch(() => {
+        // Fallback to local translations dictionary
+      });
+    return () => controller.abort();
+  }, [audience, language, cacheKey]);
+
+  const fallbackFaqs = (audience === 'shoppers' ? t.faq.shoppers : t.faq.merchants).map(
+    (item) => ({ question: item.q, answer: item.a }),
+  );
+  const faqs = apiFaqsByKey[cacheKey] ?? fallbackFaqs;
+
+  const tabs: { id: FaqAudience; label: string }[] = [
     { id: 'shoppers', label: t.faq.shopperTab },
     { id: 'merchants', label: t.faq.merchantTab },
   ];
@@ -47,7 +67,7 @@ export const FAQSection: React.FC = () => {
             const isOpen = openIndex === idx;
             const panelId = `${baseId}-panel-${idx}`;
             return (
-              <div key={faq.q} className="rounded-2xl bg-canvas">
+              <div key={faq.question} className="rounded-2xl bg-canvas">
                 <button
                   type="button"
                   aria-expanded={isOpen}
@@ -55,7 +75,7 @@ export const FAQSection: React.FC = () => {
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
                   className="flex w-full items-center justify-between gap-4 p-4 text-left text-sm font-semibold text-ink transition-colors hover:text-brand-ink sm:text-base"
                 >
-                  <span>{faq.q}</span>
+                  <span>{faq.question}</span>
                   <ChevronDown
                     className={`h-5 w-5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180 text-brand-ink' : 'text-ink-3'}`}
                   />
@@ -67,7 +87,7 @@ export const FAQSection: React.FC = () => {
                   className={`grid transition-[grid-template-rows] duration-200 ease-out ${isOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
                 >
                   <div className="overflow-hidden">
-                    <p className="px-4 pb-4 text-sm leading-relaxed text-ink-2">{faq.a}</p>
+                    <p className="px-4 pb-4 text-sm leading-relaxed text-ink-2">{faq.answer}</p>
                   </div>
                 </div>
               </div>

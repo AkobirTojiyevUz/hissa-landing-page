@@ -11,8 +11,8 @@ import {
   getYandexMapsUrl,
   getGoogleMapsUrl,
 } from '../shared/api/storesMockApi';
-import { getPartner } from '../shared/config/partners';
-import type { PartnerCategory } from '../shared/config/partners';
+import { fetchBranches, type BranchOut } from '../shared/api/hissaApi';
+import { useSiteData } from '../shared/api/SiteDataContext';
 import { reveal } from '../app/motion/useScrollReveal';
 import { storePinHtml, USER_DOT_HTML, PIN_SHAPE } from '../shared/map/storePins';
 import {
@@ -31,6 +31,7 @@ import {
   Sofa,
   ShoppingCart,
   LocateFixed,
+  Tag,
 } from 'lucide-react';
 
 declare global {
@@ -39,14 +40,122 @@ declare global {
   }
 }
 
+interface NormalizedBranch {
+  id: string;
+  brandId: string;
+  partnerName: string;
+  name: string;
+  category: string;
+  lat: number;
+  lng: number;
+  address: string;
+  district: string;
+  city: string;
+  phone: string;
+  workingHours: string;
+  terms: string;
+  tezQrAvailable: boolean;
+  popularItem: string;
+  distanceMeters: number;
+  walkMinutes: number;
+}
+
+const CATEGORY_LUCIDE_ICONS: Record<string, React.ReactNode> = {
+  smartphone: <Smartphone className="h-[18px] w-[18px]" />,
+  shirt: <Shirt className="h-[18px] w-[18px]" />,
+  sofa: <Sofa className="h-[18px] w-[18px]" />,
+  'shopping-cart': <ShoppingCart className="h-[18px] w-[18px]" />,
+};
+
+function normalizeApiBranch(
+  branch: BranchOut,
+  userLat: number,
+  userLng: number,
+): NormalizedBranch {
+  const distanceMeters =
+    typeof branch.distance_m === 'number'
+      ? branch.distance_m
+      : calculateDistanceInMeters(userLat, userLng, branch.lat, branch.lng);
+  const walkMinutes =
+    typeof branch.walk_minutes === 'number'
+      ? branch.walk_minutes
+      : calculateWalkMinutes(distanceMeters);
+  return {
+    id: branch.slug,
+    brandId: branch.partner_slug,
+    partnerName: branch.partner_name,
+    name: branch.name,
+    category: branch.category,
+    lat: branch.lat,
+    lng: branch.lng,
+    address: branch.address,
+    district: branch.district,
+    city: branch.city,
+    phone: branch.phone,
+    workingHours: branch.working_hours,
+    terms: branch.plans.join(' / '),
+    tezQrAvailable: branch.tez_qr_available,
+    popularItem: branch.popular_item,
+    distanceMeters,
+    walkMinutes,
+  };
+}
+
 export const NearbyStoresMap: React.FC = () => {
   const { t, language } = useI18n();
+  const { categories: apiCategories, partners, focusedPartnerSlug, clearFocusedPartner } = useSiteData();
 
   const [activeTab, setActiveTab] = useState<'nearby' | 'all'>('nearby');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [selectedStoreId, setSelectedStoreId] = useState<string>('texnomart-chilonzor');
   const [isMapReady, setIsMapReady] = useState<boolean>(false);
+
+  const userCoords = DEFAULT_USER_COORDINATES;
+
+  const fallbackBranches = useMemo<NormalizedBranch[]>(
+    () =>
+      MOCK_STORE_BRANCHES.map((store) => {
+        const distanceMeters = calculateDistanceInMeters(
+          userCoords.lat,
+          userCoords.lng,
+          store.lat,
+          store.lng,
+        );
+        return {
+          id: store.id,
+          brandId: store.brandId,
+          partnerName: store.brandId,
+          name: store.name,
+          category: store.category,
+          lat: store.lat,
+          lng: store.lng,
+          address: store.address,
+          district: store.district,
+          city: store.city,
+          phone: store.phone,
+          workingHours: store.workingHours,
+          terms: store.terms,
+          tezQrAvailable: store.tezQrAvailable,
+          popularItem: store.popularItem,
+          distanceMeters,
+          walkMinutes: calculateWalkMinutes(distanceMeters),
+        };
+      }),
+    [userCoords.lat, userCoords.lng],
+  );
+
+  const [allBranches, setAllBranches] = useState<NormalizedBranch[]>(fallbackBranches);
+  const [filteredResult, setFilteredResult] = useState<{
+    key: string;
+    rows: NormalizedBranch[];
+  } | null>(null);
+
+  const partnersBySlug = useMemo(
+    () => new Map(partners.map((p) => [p.slug, p])),
+    [partners],
+  );
 
   // Map DOM and Instance References
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -54,46 +163,109 @@ export const NearbyStoresMap: React.FC = () => {
   const routePolylineRef = useRef<any>(null);
   const geoObjectsGroupRef = useRef<any>(null);
 
-  const userCoords = DEFAULT_USER_COORDINATES;
+  // Debounce search input for backend branch query
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
-  // Process stores with live distance calculation
-  const storesWithDistance = useMemo(() => {
-    return MOCK_STORE_BRANCHES.map((store) => {
-      const distance = calculateDistanceInMeters(userCoords.lat, userCoords.lng, store.lat, store.lng);
-      const walkTime = calculateWalkMinutes(distance);
-      return {
-        ...store,
-        distanceMeters: distance,
-        walkMinutes: walkTime,
-      };
-    });
-  }, [userCoords]);
-
-  // Filter and sort stores
-  const filteredStores = useMemo(() => {
-    return storesWithDistance
-      .filter((store) => {
-        const matchesCategory = categoryFilter === 'all' || store.category === categoryFilter;
-        const q = searchQuery.toLowerCase().trim();
-        const matchesSearch =
-          !q ||
-          store.name.toLowerCase().includes(q) ||
-          store.address.toLowerCase().includes(q) ||
-          store.district.toLowerCase().includes(q) ||
-          store.popularItem.toLowerCase().includes(q);
-        return matchesCategory && matchesSearch;
+  // Fetch all branches once per language for full map pin coverage
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchBranches({ lat: userCoords.lat, lng: userCoords.lng }, language, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted && rows.length > 0) {
+          setAllBranches(rows.map((b) => normalizeApiBranch(b, userCoords.lat, userCoords.lng)));
+        }
       })
-      .sort((a, b) => {
-        if (activeTab === 'nearby') return a.distanceMeters - b.distanceMeters;
-        return a.name.localeCompare(b.name);
+      .catch(() => {
+        // Retain fallback/previous branches gracefully
       });
-  }, [storesWithDistance, categoryFilter, searchQuery, activeTab]);
+    return () => controller.abort();
+  }, [language, userCoords.lat, userCoords.lng]);
+
+  const filterKey =
+    categoryFilter === 'all' && !debouncedQuery.trim()
+      ? ''
+      : `${language}|${categoryFilter}|${debouncedQuery.trim()}`;
+
+  // Query backend /v1/branches whenever categoryFilter, debouncedQuery, or language changes
+  useEffect(() => {
+    if (!filterKey) return;
+
+    const controller = new AbortController();
+    fetchBranches(
+      {
+        category: categoryFilter !== 'all' ? categoryFilter : undefined,
+        q: debouncedQuery.trim() || undefined,
+        lat: userCoords.lat,
+        lng: userCoords.lng,
+      },
+      language,
+      controller.signal,
+    )
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setFilteredResult({
+            key: filterKey,
+            rows: rows.map((b) => normalizeApiBranch(b, userCoords.lat, userCoords.lng)),
+          });
+        }
+      })
+      .catch(() => {
+        // Keep local filtering fallback on transient network failure
+      });
+
+    return () => controller.abort();
+  }, [filterKey, categoryFilter, debouncedQuery, language, userCoords.lat, userCoords.lng]);
+
+  const apiFilteredBranches =
+    filterKey && filteredResult?.key === filterKey ? filteredResult.rows : null;
+
+  // Handle cross-section focus when clicking "Filiallarni köriş" on a partner card
+  useEffect(() => {
+    if (!focusedPartnerSlug) return;
+    const match = allBranches.find((b) => b.brandId === focusedPartnerSlug);
+    if (match) {
+      setCategoryFilter('all');
+      setSearchQuery('');
+      setDebouncedQuery('');
+      setSelectedStoreId(match.id);
+    }
+    clearFocusedPartner();
+  }, [focusedPartnerSlug, allBranches, clearFocusedPartner]);
+
+  const filteredStores = useMemo(() => {
+    const source =
+      apiFilteredBranches !== null
+        ? apiFilteredBranches
+        : allBranches.filter((store) => {
+            const matchesCategory = categoryFilter === 'all' || store.category === categoryFilter;
+            const q = searchQuery.toLowerCase().trim();
+            const matchesSearch =
+              !q ||
+              store.name.toLowerCase().includes(q) ||
+              store.address.toLowerCase().includes(q) ||
+              store.district.toLowerCase().includes(q) ||
+              store.popularItem.toLowerCase().includes(q);
+            return matchesCategory && matchesSearch;
+          });
+
+    return [...source].sort((a, b) => {
+      if (activeTab === 'nearby') return a.distanceMeters - b.distanceMeters;
+      return a.name.localeCompare(b.name);
+    });
+  }, [apiFilteredBranches, allBranches, categoryFilter, searchQuery, activeTab]);
 
   const selectedStore = useMemo(() => {
     return (
-      storesWithDistance.find((s) => s.id === selectedStoreId) || storesWithDistance[0]
+      allBranches.find((s) => s.id === selectedStoreId) ||
+      filteredStores[0] ||
+      allBranches[0]
     );
-  }, [storesWithDistance, selectedStoreId]);
+  }, [allBranches, filteredStores, selectedStoreId]);
 
   // Load Yandex Maps Script dynamically
   useEffect(() => {
@@ -156,12 +328,12 @@ export const NearbyStoresMap: React.FC = () => {
         ymapsInstanceRef.current = null;
       }
     };
-  }, [language]);
+  }, [language, userCoords.lat, userCoords.lng]);
 
   // Update Yandex Placemarks & Route when selected store or stores change
   useEffect(() => {
     const map = ymapsInstanceRef.current;
-    if (!map || !window.ymaps || !isMapReady) return;
+    if (!map || !window.ymaps || !isMapReady || !selectedStore) return;
 
     // Clear previous geoObjects
     map.geoObjects.removeAll();
@@ -184,10 +356,11 @@ export const NearbyStoresMap: React.FC = () => {
     // 2. Store pins: coral pill with category icon and brand name.
     // Stores outside the active filter stay visible but muted.
     const visibleIds = new Set(filteredStores.map((s) => s.id));
-    storesWithDistance.forEach((store) => {
+    allBranches.forEach((store) => {
       const isSelected = store.id === selectedStore.id;
+      const partner = partnersBySlug.get(store.brandId);
       const html = storePinHtml({
-        name: getPartner(store.brandId)?.name ?? store.name,
+        name: partner?.name ?? store.partnerName ?? store.name,
         category: store.category,
         term: store.terms.split(' / ')[0],
         active: isSelected,
@@ -211,6 +384,7 @@ export const NearbyStoresMap: React.FC = () => {
 
       geoCollection.add(storePlacemark);
     });
+
     // 3. Draw Dashed Polyline Route from User to Selected Store
     const routePolyline = new window.ymaps.Polyline(
       [
@@ -249,15 +423,19 @@ export const NearbyStoresMap: React.FC = () => {
       ],
       { checkZoomRange: true, duration: 600, zoomMargin: [80, 80, 260, 40] }
     );
-  }, [storesWithDistance, filteredStores, selectedStore, isMapReady, t]);
+  }, [allBranches, filteredStores, partnersBySlug, selectedStore, isMapReady, t, userCoords.lat, userCoords.lng]);
 
-  const categories: { id: 'all' | PartnerCategory; label: string; icon: React.ReactNode }[] = [
-    { id: 'all', label: t.map.filterAll, icon: <LayoutGrid className="h-[18px] w-[18px]" /> },
-    { id: 'electronics', label: t.map.categoryElectronics, icon: <Smartphone className="h-[18px] w-[18px]" /> },
-    { id: 'fashion', label: t.map.categoryFashion, icon: <Shirt className="h-[18px] w-[18px]" /> },
-    { id: 'home', label: t.stores.categoryLabels.home, icon: <Sofa className="h-[18px] w-[18px]" /> },
-    { id: 'supermarket', label: t.map.categorySupermarket, icon: <ShoppingCart className="h-[18px] w-[18px]" /> },
-  ];
+  const categories = useMemo(
+    () => [
+      { id: 'all', label: t.map.filterAll, icon: <LayoutGrid className="h-[18px] w-[18px]" /> },
+      ...apiCategories.map((cat) => ({
+        id: cat.slug,
+        label: cat.name,
+        icon: CATEGORY_LUCIDE_ICONS[cat.icon] ?? <Tag className="h-[18px] w-[18px]" />,
+      })),
+    ],
+    [apiCategories, t.map.filterAll],
+  );
 
   const handleRecenter = () => {
     if (!ymapsInstanceRef.current) return;
@@ -266,6 +444,8 @@ export const NearbyStoresMap: React.FC = () => {
 
   const tabClass = (active: boolean) =>
     `rounded-full py-2.5 text-sm font-bold transition-colors ${active ? 'bg-surface text-ink shadow-card' : 'text-ink-2 hover:text-ink'}`;
+
+  const selectedPartner = selectedStore ? partnersBySlug.get(selectedStore.brandId) : undefined;
 
   return (
     <section id="map" className="relative py-20 md:py-28">
@@ -328,7 +508,8 @@ export const NearbyStoresMap: React.FC = () => {
 
               <ul className="-mr-2 max-h-[420px] flex-1 space-y-2 overflow-y-auto pr-2">
                 {filteredStores.map((store) => {
-                  const isSelected = store.id === selectedStore.id;
+                  const isSelected = selectedStore?.id === store.id;
+                  const partner = partnersBySlug.get(store.brandId);
                   return (
                     <li key={store.id}>
                       <button
@@ -339,7 +520,13 @@ export const NearbyStoresMap: React.FC = () => {
                           isSelected ? 'border-brand/40 bg-brand-tint' : 'border-transparent bg-canvas hover:border-line-strong'
                         }`}
                       >
-                        <StoreBrandLogo storeId={store.brandId} name={store.name} className="h-12 w-12 rounded-2xl" />
+                        <StoreBrandLogo
+                          storeId={store.brandId}
+                          name={partner?.name ?? store.name}
+                          logoUrl={partner?.logo_url}
+                          logoFit={partner?.logo_fit}
+                          className="h-12 w-12 rounded-2xl"
+                        />
                         <span className="min-w-0 flex-1 space-y-1">
                           <span className="flex items-center gap-2">
                             <span className="truncate text-[15px] font-bold text-ink">{store.name}</span>
@@ -383,7 +570,13 @@ export const NearbyStoresMap: React.FC = () => {
               {selectedStore && (
                 <div className="absolute inset-x-3 bottom-3 z-20 rounded-3xl bg-surface p-4 shadow-lift sm:inset-x-4 sm:bottom-4">
                   <div className="flex items-start gap-3">
-                    <StoreBrandLogo storeId={selectedStore.brandId} name={selectedStore.name} className="h-12 w-12 rounded-2xl" />
+                    <StoreBrandLogo
+                      storeId={selectedStore.brandId}
+                      name={selectedPartner?.name ?? selectedStore.name}
+                      logoUrl={selectedPartner?.logo_url}
+                      logoFit={selectedPartner?.logo_fit}
+                      className="h-12 w-12 rounded-2xl"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold uppercase tracking-wide text-brand-ink">{t.map.selectedStoreBadge}</p>
                       <p className="truncate text-base font-bold text-ink">{selectedStore.name}</p>
@@ -392,10 +585,12 @@ export const NearbyStoresMap: React.FC = () => {
                         {selectedStore.address}
                       </p>
                     </div>
-                    <span className="hidden shrink-0 items-center gap-1 rounded-lg bg-success-soft px-2 py-1 text-xs font-bold text-success sm:inline-flex">
-                      <QrCode className="h-3.5 w-3.5" />
-                      TezQR
-                    </span>
+                    {selectedStore.tezQrAvailable && (
+                      <span className="hidden shrink-0 items-center gap-1 rounded-lg bg-success-soft px-2 py-1 text-xs font-bold text-success sm:inline-flex">
+                        <QrCode className="h-3.5 w-3.5" />
+                        TezQR
+                      </span>
+                    )}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] font-semibold max-sm:hidden">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas px-3 py-1.5 text-ink">

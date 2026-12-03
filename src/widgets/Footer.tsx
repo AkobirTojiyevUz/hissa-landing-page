@@ -2,6 +2,7 @@ import React from 'react';
 import { useI18n } from '../app/i18n/I18nContext';
 import { HissaLogo } from '../shared/ui/HissaLogo';
 import { TrustBadges } from '../shared/ui/TrustBadges';
+import { useSiteData } from '../shared/api/SiteDataContext';
 import { Phone, Mail, ArrowUp } from 'lucide-react';
 
 interface FooterProps {
@@ -10,6 +11,9 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onOpenMerchantModal }) => {
   const { t } = useI18n();
+  const { siteContent } = useSiteData();
+  const supportPhone = siteContent.settings.support_phone || t.footer.supportPhone;
+  const supportPhoneHref = `tel:${supportPhone.replace(/[^\d+]/g, '')}`;
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -104,11 +108,11 @@ export const Footer: React.FC<FooterProps> = ({ onOpenMerchantModal }) => {
             </h4>
             <div className="space-y-2 text-xs">
               <a
-                href="tel:+998712000000"
+                href={supportPhoneHref}
                 className="flex items-center gap-2 font-bold text-ink hover:text-brand-ink transition-colors"
               >
                 <Phone className="w-3.5 h-3.5 text-brand-ink" />
-                {t.footer.supportPhone}
+                {supportPhone}
               </a>
               <div className="text-[11px] text-gray-400">
                 {t.footer.supportHours}

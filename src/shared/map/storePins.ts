@@ -1,7 +1,10 @@
 import type { PartnerCategory } from '../config/partners';
 
 /** 16px white category glyphs (Lucide paths) used inside the coral pin circle. */
-const CATEGORY_ICON: Record<PartnerCategory, string> = {
+const DEFAULT_PIN_ICON =
+  '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>';
+
+const CATEGORY_ICON: Record<string, string> = {
   electronics:
     '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/>',
   fashion:
@@ -17,7 +20,7 @@ const escapeHtml = (value: string) =>
 
 interface PinOptions {
   name: string;
-  category: PartnerCategory;
+  category: PartnerCategory | string;
   /** Shown as the white badge on the active pin, e.g. "0-0-3". */
   term?: string;
   active?: boolean;
@@ -26,7 +29,8 @@ interface PinOptions {
 
 export function storePinHtml({ name, category, term, active, muted }: PinOptions): string {
   const classes = ['hissa-pin', active ? 'hissa-pin--active' : '', muted ? 'hissa-pin--muted' : ''].join(' ').trim();
-  const icon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CATEGORY_ICON[category]}</svg>`;
+  const glyph = CATEGORY_ICON[category] ?? DEFAULT_PIN_ICON;
+  const icon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>`;
   const badge = active && term ? `<span class="hissa-pin__term">${escapeHtml(term)}</span>` : '';
   return `<div class="${classes}"><span class="hissa-pin__icon">${icon}</span><span class="hissa-pin__label">${escapeHtml(name)}${badge}</span></div>`;
 }
