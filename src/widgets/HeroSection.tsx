@@ -99,22 +99,22 @@ export const HeroSection: React.FC<HeroSectionProps> = () => {
 
           <div
             {...reveal('fade-up', 240)}
-            className="flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start"
+            className="flex flex-col flex-wrap items-center justify-center gap-2.5 sm:flex-row lg:justify-start"
           >
             <Button
-              size="lg"
+              size="md"
               onClick={() => scrollTo('map', 'stores')}
-              rightIcon={<ArrowRight className="h-5 w-5" />}
-              className="w-full sm:w-auto"
+              rightIcon={<ArrowRight className="h-4 w-4 shrink-0" />}
+              className="w-full max-w-full px-4 py-3 text-sm sm:w-auto sm:px-4.5"
             >
               {t.hero.startCta}
             </Button>
             <Button
               variant="glass"
-              size="lg"
+              size="md"
               onClick={() => scrollTo('calculator')}
-              leftIcon={<Calculator className="h-5 w-5 text-brand-ink" />}
-              className="w-full sm:w-auto"
+              leftIcon={<Calculator className="h-4 w-4 shrink-0 text-brand-ink" />}
+              className="w-full max-w-full px-4 py-3 text-sm sm:w-auto sm:px-4.5"
             >
               {t.hero.calcCta}
             </Button>
